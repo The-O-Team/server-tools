@@ -3,7 +3,10 @@
 # © 2021 Stefan Rijnhart <stefan@opener.amsterdam>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
+from unittest.mock import patch
+
 from odoo.fields import Command
+from odoo.orm.fields_properties import Property
 from odoo.tools import mute_logger
 
 from odoo.addons.base.models.ir_model import MODULE_UNINSTALL_FLAG
@@ -389,6 +392,47 @@ class TestAuditlogFast(AuditLogRuleCommon, AuditlogCommon):
                 "log_unlink": True,
                 "log_type": "fast",
             }
+        )
+
+    def test_LogPropertiesCopy(self):
+        """A duplicated record with properties is logged.
+
+        Its properties reach ``create`` as a ``Property`` holding the record and
+        the field. On a product the field cannot be deep-copied: simulated here.
+        """
+        partner_rule = self.create_rule(
+            {
+                "name": "testrule for partners",
+                "model_id": self.env.ref("base.model_res_partner").id,
+                "log_create": True,
+                "log_type": "fast",
+            }
+        )
+        partner_rule.set_to_confirmed()
+        definition = self.env[
+            "properties.base.definition"
+        ]._get_definition_for_property_field("res.partner", "properties")
+        definition.properties_definition = [
+            {"name": "code", "type": "char", "string": "Code"}
+        ]
+        partner = self.env["res.partner"].create(
+            {"name": "With properties", "properties": {"code": "A1"}}
+        )
+
+        def refuse_deepcopy(value, memo):
+            raise TypeError("cannot pickle 'mappingproxy' object")
+
+        with patch.object(Property, "__deepcopy__", refuse_deepcopy, create=True):
+            duplicate = partner.copy()
+        self.assertEqual(
+            self.env["auditlog.log"].search_count(
+                [
+                    ("model_id", "=", partner_rule.model_id.id),
+                    ("method", "=", "create"),
+                    ("res_id", "in", (partner | duplicate).ids),
+                ]
+            ),
+            2,
         )
 
 

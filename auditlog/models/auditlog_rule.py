@@ -22,6 +22,19 @@ FIELDS_BLACKLIST = [
 EMPTY_DICT = {}
 
 
+def _copy_create_values(value):
+    """Copy the dicts, lists and tuples of create values, keeping their leaves.
+
+    ``create`` may change the values it gets, so the logged ones are a copy. A
+    deep copy fails on binary values (``BinaryValue``), which need none.
+    """
+    if isinstance(value, dict):
+        return {key: _copy_create_values(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return type(value)(_copy_create_values(item) for item in value)
+    return value
+
+
 class DictDiffer:
     """Calculate the difference between two dictionaries as:
     (1) items added
@@ -406,7 +419,7 @@ class AuditlogRule(models.Model):
             self = self.with_context(auditlog_disabled_read=True)
             rule_model = self.env["auditlog.rule"]
             vals_list = rule_model._update_vals_list(vals_list)
-            vals_list2 = copy.deepcopy(vals_list)
+            vals_list2 = _copy_create_values(vals_list)
             new_records = create_fast.origin(self, vals_list, **kwargs)
             new_values = {}
             for vals, new_record in zip(vals_list2, new_records, strict=True):
